@@ -124,17 +124,6 @@
       }
     ]
   };
-        urls: [
-          'turn:' + mHost + ':80',
-          'turn:' + mHost + ':80?transport=tcp',
-          'turn:' + mHost + ':443',
-          'turns:' + mHost + ':443?transport=tcp'
-        ],
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      }
-    ]
-  };
   function saveStore(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function readStore(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function clearStore() { try { localStorage.clear(); } catch (e) {} }
