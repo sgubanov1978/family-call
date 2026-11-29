@@ -108,24 +108,22 @@
   var peerConn = null, localStream = null, currentPeerIdx = null, incomingFromIdx = null;
   var iceQueue = [];
   var ringInterval = null;
-
-  var gHost = ['stun', 'l', 'google', 'com'].join('.');
-  var tHost = ['free', 'expressturn', 'com'].join('.');
-    var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
+      var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
   var rtcConfig = {
-    iceTransportPolicy: 'all',
+    iceTransportPolicy: 'relay',
     iceServers: [
-      { urls: 'stun:' + gHost + ':19302' },
       {
         urls: [
-          'turn:' + tHost + ':3478?transport=udp',
-          'turn:' + tHost + ':3478?transport=tcp',
-          'turns:' + tHost + ':443?transport=tcp'
+          'turn:' + mHost + ':80',
+          'turn:' + mHost + ':80?transport=tcp',
+          'turn:' + mHost + ':443',
+          'turns:' + mHost + ':443?transport=tcp'
         ],
-        username: '000000002110734219',
-        credential: 'DBbyA8/bZv92wCvN+F2RwcNFeog='
-      },
-      {
+        username: '0e50fa8e84af9458dfbb7675',
+        credential: 'a5p1U84a7ks83Kes'
+      }
+    ]
+  };
         urls: [
           'turn:' + mHost + ':80',
           'turn:' + mHost + ':80?transport=tcp',
