@@ -269,213 +269,266 @@ handleSignal(data);
 }
 });
 }
-function renderContacts() {
-var bar = document.getElementById('contactsBar');
-bar.innerHTML = '';
-var now = Date.now();
-MEMBERS.forEach(function(name, idx) {
-if (idx === myIndex) return;
-// Считаем человека в сети целых 5 минут (300 000 мс) после последнего сигнала
-var isOnline = onlineLastSeen[idx] && (now - onlineLastSeen[idx] < 300000);
-var card = document.createElement('div');
-card.className = 'contact-card';
-card.innerHTML =
-'' + name + '' +
-'' + (isOnline ? '🟢 В сети' : '⚪ Не в сети') + '' +
-'Позвонить';
-bar.appendChild(card);
-});
-}
-function sendChat() {
-var input = document.getElementById('msgInput');
-var text = input.value.trim();
-if (!text || !client) return;
-var msg = { type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() };
-client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
-input.value = '';
-}
-function sendExternalCallLink() {
-var savedUrl = readStore('last_ext_url') || 'google.com';
-var url = prompt('Вставьте ссылку на звонок (Google Meet, Jitsi, Zoom, Телемост) — у мамы сразу зазвонит экран:', savedUrl);
-if (!url || !url.trim()) return;
-url = url.trim();
-saveStore('last_ext_url', url);
-var msg = { type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() };
-client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
-}
-function showExtModal(callerName, url) {
-document.getElementById('extCallerText').innerText = callerName + ' зовёт в видеочат!';
-document.getElementById('extJoinLink').href = url;
-document.getElementById('extModal').classList.remove('hidden');
-playRingtone();
-}
-function closeExtModal() {
-stopRingtone();
-document.getElementById('extModal').classList.add('hidden');
-}
-async function toggleVoiceRecord() {
-var btn = document.getElementById('recBtn');
-if (!isRecording) {
-try {
-var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-mediaRecorder = new MediaRecorder(stream);
-audioChunks = [];
-mediaRecorder.ondataavailable = function(e) { if (e.data.size > 0) audioChunks.push(e.data); };
-mediaRecorder.onstop = function() {
-stream.getTracks().forEach(function(t) { t.stop(); });
-var blob = new Blob(audioChunks, { type: 'audio/webm' });
-var reader = new FileReader();
-reader.onloadend = function() {
-var msg = { type: 'audio', fromIdx: myIndex, fromName: myName, audio: reader.result, ts: Date.now() };
-client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
-};
-reader.readAsDataURL(blob);
-};
-mediaRecorder.start();
-isRecording = true;
-btn.classList.add('recording');
-btn.innerText = '⏹';
-} catch (e) {
-alert('Разрешите доступ к микрофону в браузере');
-}
-} else {
-if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-isRecording = false;
-btn.classList.remove('recording');
-btn.innerText = '🎤';
-}
-}
-function appendMessage(data) {
-var box = document.getElementById('chatBox');
-var div = document.createElement('div');
-div.className = 'msg' + (data.fromIdx === myIndex ? ' mine' : '');
-var time = new Date(data.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-var contentHtml = '';
-if (data.type === 'ext_call') {
-contentHtml = '📞 Приглашение на видеозвонок:🎥 Нажать чтобы войти';
-} else if (data.type === 'audio' && data.audio) {
-contentHtml = '';
-} else {
-contentHtml = '' + escapeHtml(data.text || '') + '';
-}
-div.innerHTML = '' + data.fromName + ' • ' + time + '' + contentHtml;
-box.appendChild(div);
-box.scrollTop = box.scrollHeight;
-}
-function escapeHtml(s) {
-return s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
-}
-function sendSignal(toIdx, payload) {
-if (!client) return;
-payload.fromIdx = myIndex;
-payload.fromName = myName;
-client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload));
-}
-async function startCall(targetIdx) {
-currentPeerIdx = targetIdx;
-document.getElementById('videoScreen').classList.remove('hidden');
-document.getElementById('callStatusText').innerText = 'Вызов: ' + MEMBERS[targetIdx] + '...';
-await setupMediaAndPeer(true);
-var offer = await peerConn.createOffer();
-await peerConn.setLocalDescription(offer);
-sendSignal(targetIdx, { type: 'offer', sdp: offer });
-}
-async function setupMediaAndPeer(isCaller) {
-try {
-localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-document.getElementById('localVideo').srcObject = localStream;
-} catch (e) {
-document.getElementById('callStatusText').innerText = 'Нет доступа к камере/микрофону';
-}
-peerConn = new RTCPeerConnection(rtcConfig);
-iceQueue = [];
-if (localStream) {
-localStream.getTracks().forEach(function(t) { peerConn.addTrack(t, localStream); });
-}
-peerConn.ontrack = function(e) {
-document.getElementById('remoteVideo').srcObject = e.streams[0];
-document.getElementById('callStatusText').innerText = 'На связи';
-};
-peerConn.onicecandidate = function(e) {
-if (e.candidate && currentPeerIdx !== null) {
-sendSignal(currentPeerIdx, { type: 'ice', candidate: e.candidate });
-}
-};
-peerConn.onconnectionstatechange = function() {
-if (peerConn && (peerConn.connectionState === 'disconnected' || peerConn.connectionState === 'failed')) {
-endCall(false);
-}
-};
-}
-var pendingOffer = null;
-async function handleSignal(data) {
-if (data.type === 'offer') {
-incomingFromIdx = data.fromIdx;
-pendingOffer = data.sdp;
-document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
-document.getElementById('incomingModal').classList.remove('hidden');
-playRingtone();
-} else if (data.type === 'answer' && peerConn) {
-await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
-while (iceQueue.length) {
-await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
-}
-} else if (data.type === 'ice') {
-if (peerConn && peerConn.remoteDescription) {
-try { await peerConn.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (e) {}
-} else {
-iceQueue.push(data.candidate);
-}
-} else if (data.type === 'hangup') {
-endCall(false);
-}
-}
-async function acceptCall() {
-stopRingtone();
-document.getElementById('incomingModal').classList.add('hidden');
-currentPeerIdx = incomingFromIdx;
-document.getElementById('videoScreen').classList.remove('hidden');
-document.getElementById('callStatusText').innerText = 'Подключение...';
-await setupMediaAndPeer(false);
-await peerConn.setRemoteDescription(new RTCSessionDescription(pendingOffer));
-while (iceQueue.length) {
-await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
-}
-var answer = await peerConn.createAnswer();
-await peerConn.setLocalDescription(answer);
-sendSignal(currentPeerIdx, { type: 'answer', sdp: answer });
-}
-function rejectCall() {
-stopRingtone();
-document.getElementById('incomingModal').classList.add('hidden');
-if (incomingFromIdx !== null) sendSignal(incomingFromIdx, { type: 'hangup' });
-incomingFromIdx = null;
-}
-function endCall(notifyPeer) {
-stopRingtone();
-document.getElementById('incomingModal').classList.add('hidden');
-document.getElementById('videoScreen').classList.add('hidden');
-if (notifyPeer && currentPeerIdx !== null) sendSignal(currentPeerIdx, { type: 'hangup' });
-if (peerConn) { try { peerConn.close(); } catch (e) {} peerConn = null; }
-if (localStream) { localStream.getTracks().forEach(function(t) { t.stop(); }); localStream = null; }
-currentPeerIdx = null;
-}
-function toggleMic() {
-if (!localStream) return;
-var track = localStream.getAudioTracks()[0];
-if (track) {
-track.enabled = !track.enabled;
-document.getElementById('micBtn').style.opacity = track.enabled ? '1' : '0.4';
-}
-}
-function toggleCam() {
-if (!localStream) return;
-var track = localStream.getVideoTracks()[0];
-if (track) {
-track.enabled = !track.enabled;
-document.getElementById('camBtn').style.opacity = track.enabled ? '1' : '0.4';
-}
-}
+  function renderContacts() {
+    var bar = document.getElementById('contactsBar');
+    bar.innerHTML = '';
+    var now = Date.now();
+    MEMBERS.forEach(function(name, idx) {
+      if (idx === myIndex) return;
+      var isOnline = onlineLastSeen[idx] && (now - onlineLastSeen[idx] < 300000);
+
+      var card = document.createElement('div');
+      card.className = 'contact-card';
+
+      var nameEl = document.createElement('div');
+      nameEl.className = 'contact-name';
+      nameEl.innerText = name;
+
+      var statusEl = document.createElement('div');
+      statusEl.className = 'status' + (isOnline ? ' online' : '');
+      statusEl.innerText = isOnline ? '🟢 В сети' : '⚪ Не в сети';
+
+      var btn = document.createElement('button');
+      btn.className = 'call-btn';
+      btn.innerText = 'Позвонить';
+      btn.onclick = function() { startCall(idx); };
+
+      card.appendChild(nameEl);
+      card.appendChild(statusEl);
+      card.appendChild(btn);
+      bar.appendChild(card);
+    });
+  }
+
+  function sendChat() {
+    var input = document.getElementById('msgInput');
+    var text = input.value.trim();
+    if (!text || !client) return;
+    var msg = { type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() };
+    client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
+    input.value = '';
+  }
+
+  function sendExternalCallLink() {
+    var savedUrl = readStore('last_ext_url') || 'https://google.com';
+    var url = prompt('Вставьте ссылку на звонок (Google Meet, Jitsi, Zoom, Телемост) — у мамы сразу зазвонит экран:', savedUrl);
+    if (!url || !url.trim()) return;
+    url = url.trim();
+    if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
+      url = 'https://' + url;
+    }
+    saveStore('last_ext_url', url);
+    var msg = { type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() };
+    client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
+  }
+
+  function showExtModal(callerName, url) {
+    document.getElementById('extCallerText').innerText = callerName + ' зовёт в видеочат!';
+    document.getElementById('extJoinLink').href = url;
+    document.getElementById('extModal').classList.remove('hidden');
+    playRingtone();
+  }
+
+  function closeExtModal() {
+    stopRingtone();
+    document.getElementById('extModal').classList.add('hidden');
+  }
+
+  async function toggleVoiceRecord() {
+    var btn = document.getElementById('recBtn');
+    if (!isRecording) {
+      try {
+        var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        var mime = '';
+        if (typeof MediaRecorder !== 'undefined') {
+          if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+          else if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+        }
+        mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        audioChunks = [];
+        mediaRecorder.ondataavailable = function(e) { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = function() {
+          stream.getTracks().forEach(function(t) { t.stop(); });
+          var blobType = mime || 'audio/webm';
+          var blob = new Blob(audioChunks, { type: blobType });
+          var reader = new FileReader();
+          reader.onloadend = function() {
+            var msg = { type: 'audio', fromIdx: myIndex, fromName: myName, audio: reader.result, ts: Date.now() };
+            client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        btn.classList.add('recording');
+        btn.innerText = '⏹';
+      } catch (e) {
+        alert('Разрешите доступ к микрофону в браузере');
+      }
+    } else {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+      isRecording = false;
+      btn.classList.remove('recording');
+      btn.innerText = '🎤';
+    }
+  }
+
+  function appendMessage(data) {
+    var box = document.getElementById('chatBox');
+    var div = document.createElement('div');
+    div.className = 'msg' + (data.fromIdx === myIndex ? ' mine' : '');
+    var time = new Date(data.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    var meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    meta.innerText = data.fromName + ' • ' + time;
+    div.appendChild(meta);
+
+    if (data.type === 'ext_call') {
+      var label = document.createElement('div');
+      label.innerText = '📞 Приглашение на видеозвонок:';
+      var link = document.createElement('a');
+      link.className = 'ext-link-card';
+      link.href = data.url;
+      link.target = '_blank';
+      link.innerText = '🎥 Нажать чтобы войти';
+      div.appendChild(label);
+      div.appendChild(link);
+    } else if (data.type === 'audio' && data.audio) {
+      var audioEl = document.createElement('audio');
+      audioEl.controls = true;
+      audioEl.src = data.audio;
+      div.appendChild(audioEl);
+    } else {
+      var textEl = document.createElement('div');
+      textEl.className = 'msg-text';
+      textEl.innerText = data.text || '';
+      div.appendChild(textEl);
+    }
+
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function sendSignal(toIdx, payload) {
+    if (!client) return;
+    payload.fromIdx = myIndex;
+    payload.fromName = myName;
+    client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload));
+  }
+
+  async function startCall(targetIdx) {
+    currentPeerIdx = targetIdx;
+    document.getElementById('videoScreen').classList.remove('hidden');
+    document.getElementById('callStatusText').innerText = 'Вызов: ' + MEMBERS[targetIdx] + '...';
+    await setupMediaAndPeer(true);
+    var offer = await peerConn.createOffer();
+    await peerConn.setLocalDescription(offer);
+    sendSignal(targetIdx, { type: 'offer', sdp: offer });
+  }
+
+  async function setupMediaAndPeer(isCaller) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      document.getElementById('localVideo').srcObject = localStream;
+    } catch (e) {
+      document.getElementById('callStatusText').innerText = 'Нет доступа к камере/микрофону';
+    }
+    peerConn = new RTCPeerConnection(rtcConfig);
+    iceQueue = [];
+    if (localStream) {
+      localStream.getTracks().forEach(function(t) { peerConn.addTrack(t, localStream); });
+    }
+    peerConn.ontrack = function(e) {
+      document.getElementById('remoteVideo').srcObject = e.streams[0];
+      document.getElementById('callStatusText').innerText = 'На связи';
+    };
+    peerConn.onicecandidate = function(e) {
+      if (e.candidate && currentPeerIdx !== null) {
+        sendSignal(currentPeerIdx, { type: 'ice', candidate: e.candidate });
+      }
+    };
+    peerConn.onconnectionstatechange = function() {
+      if (peerConn && (peerConn.connectionState === 'disconnected' || peerConn.connectionState === 'failed')) {
+        endCall(false);
+      }
+    };
+  }
+
+  var pendingOffer = null;
+  async function handleSignal(data) {
+    if (data.type === 'offer') {
+      incomingFromIdx = data.fromIdx;
+      pendingOffer = data.sdp;
+      document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
+      document.getElementById('incomingModal').classList.remove('hidden');
+      playRingtone();
+    } else if (data.type === 'answer' && peerConn) {
+      await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      while (iceQueue.length) {
+        await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
+      }
+    } else if (data.type === 'ice') {
+      if (peerConn && peerConn.remoteDescription) {
+        try { await peerConn.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (e) {}
+      } else {
+        iceQueue.push(data.candidate);
+      }
+    } else if (data.type === 'hangup') {
+      endCall(false);
+    }
+  }
+
+  async function acceptCall() {
+    stopRingtone();
+    document.getElementById('incomingModal').classList.add('hidden');
+    currentPeerIdx = incomingFromIdx;
+    document.getElementById('videoScreen').classList.remove('hidden');
+    document.getElementById('callStatusText').innerText = 'Подключение...';
+    await setupMediaAndPeer(false);
+    await peerConn.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+    while (iceQueue.length) {
+      await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
+    }
+    var answer = await peerConn.createAnswer();
+    await peerConn.setLocalDescription(answer);
+    sendSignal(currentPeerIdx, { type: 'answer', sdp: answer });
+  }
+
+  function rejectCall() {
+    stopRingtone();
+    document.getElementById('incomingModal').classList.add('hidden');
+    if (incomingFromIdx !== null) sendSignal(incomingFromIdx, { type: 'hangup' });
+    incomingFromIdx = null;
+  }
+
+  function endCall(notifyPeer) {
+    stopRingtone();
+    document.getElementById('incomingModal').classList.add('hidden');
+    document.getElementById('videoScreen').classList.add('hidden');
+    if (notifyPeer && currentPeerIdx !== null) sendSignal(currentPeerIdx, { type: 'hangup' });
+    if (peerConn) { try { peerConn.close(); } catch (e) {} peerConn = null; }
+    if (localStream) { localStream.getTracks().forEach(function(t) { t.stop(); }); localStream = null; }
+    currentPeerIdx = null;
+  }
+
+  function toggleMic() {
+    if (!localStream) return;
+    var track = localStream.getAudioTracks()[0];
+    if (track) {
+      track.enabled = !track.enabled;
+      document.getElementById('micBtn').style.opacity = track.enabled ? '1' : '0.4';
+    }
+  }
+
+  function toggleCam() {
+    if (!localStream) return;
+    var track = localStream.getVideoTracks()[0];
+    if (track) {
+      track.enabled = !track.enabled;
+      document.getElementById('camBtn').style.opacity = track.enabled ? '1' : '0.4';
+    }
+  }
 window.onload = function() {
 var u = readStore('fam_user');
 var p = readStore('fam_pin');
