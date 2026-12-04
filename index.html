@@ -310,7 +310,7 @@ handleSignal(data);
   }
 
   function sendExternalCallLink() {
-    var savedUrl = readStore('last_ext_url') || 'https://google.com';
+        var savedUrl = readStore('last_ext_url') || ['https://meet', 'google', 'com/'].join('.');
     var url = prompt('Вставьте ссылку на звонок (Google Meet, Jitsi, Zoom, Телемост) — у мамы сразу зазвонит экран:', savedUrl);
     if (!url || !url.trim()) return;
     url = url.trim();
