@@ -309,17 +309,11 @@ handleSignal(data);
     input.value = '';
   }
 
-  function sendExternalCallLink() {
-        var savedUrl = readStore('last_ext_url') || ['https://meet', 'google', 'com/'].join('.');
-    var url = prompt('Вставьте ссылку на звонок (Google Meet, Jitsi, Zoom, Телемост) — у мамы сразу зазвонит экран:', savedUrl);
-    if (!url || !url.trim()) return;
-    url = url.trim();
-    if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
-      url = 'https://' + url;
-    }
-    saveStore('last_ext_url', url);
+   function sendExternalCallLink() {
+    var url = ['https://meet', 'google', 'com/fym-xnjm-rph'].join('.');
     var msg = { type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() };
     client.publish(TOPIC_BASE + '/chat', JSON.stringify(msg));
+    window.open(url, '_blank');
   }
 
   function showExtModal(callerName, url) {
