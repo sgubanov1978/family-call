@@ -134,18 +134,14 @@
   var mediaRecorder = null;
   var audioChunks = [];
   var isRecording = false;
-
-     var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
+      var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
   var rtcConfig = {
-    iceTransportPolicy: 'all',
+    iceTransportPolicy: 'relay',
     iceServers: [
-      { urls: 'stun:' + ['stun', 'l', 'google', 'com'].join('.') + ':19302' },
       {
         urls: [
-          'turn:' + mHost + ':80',
-          'turn:' + mHost + ':80?transport=tcp',
-          'turn:' + mHost + ':443',
-          'turns:' + mHost + ':443?transport=tcp'
+          'turns:' + mHost + ':443?transport=tcp',
+          'turns:' + mHost + ':443'
         ],
         username: '0e50fa8e84af9458dfbb7675',
         credential: 'a5p1U84a7ks83Kes'
