@@ -329,11 +329,16 @@ handleSignal(data);
     if (!isRecording) {
       try {
         var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        var mime = '';
+               var mime = '';
         if (typeof MediaRecorder !== 'undefined') {
-          if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+          if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
+          else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
           else if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
         }
+        var recOptions = { audioBitsPerSecond: 16000 };
+        if (mime) recOptions.mimeType = mime;
+        mediaRecorder = new MediaRecorder(stream, recOptions);
+
         mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
         audioChunks = [];
         mediaRecorder.ondataavailable = function(e) { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
