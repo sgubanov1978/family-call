@@ -335,11 +335,9 @@ handleSignal(data);
           else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
           else if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
         }
-        var recOptions = { audioBitsPerSecond: 16000 };
+                var recOptions = { audioBitsPerSecond: 16000 };
         if (mime) recOptions.mimeType = mime;
         mediaRecorder = new MediaRecorder(stream, recOptions);
-
-        mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
         audioChunks = [];
         mediaRecorder.ondataavailable = function(e) { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
         mediaRecorder.onstop = function() {
