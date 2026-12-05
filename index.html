@@ -421,7 +421,7 @@ handleSignal(data);
     sendSignal(targetIdx, { type: 'offer', sdp: offer });
   }
 
-  async function setupMediaAndPeer(isCaller) {
+    async function setupMediaAndPeer(isCaller) {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       document.getElementById('localVideo').srcObject = localStream;
@@ -429,12 +429,21 @@ handleSignal(data);
       document.getElementById('callStatusText').innerText = 'Нет доступа к камере/микрофону';
     }
     peerConn = new RTCPeerConnection(rtcConfig);
-    iceQueue = [];
     if (localStream) {
       localStream.getTracks().forEach(function(t) { peerConn.addTrack(t, localStream); });
+    } else {
+      peerConn.addTransceiver('video', { direction: 'recvonly' });
+      peerConn.addTransceiver('audio', { direction: 'recvonly' });
     }
     peerConn.ontrack = function(e) {
-      document.getElementById('remoteVideo').srcObject = e.streams[0];
+      var remoteVid = document.getElementById('remoteVideo');
+      if (e.streams && e.streams[0]) {
+        remoteVid.srcObject = e.streams[0];
+      } else {
+        if (!remoteVid.srcObject) remoteVid.srcObject = new MediaStream();
+        remoteVid.srcObject.addTrack(e.track);
+      }
+      remoteVid.play().catch(function() {});
       document.getElementById('callStatusText').innerText = 'На связи';
     };
     peerConn.onicecandidate = function(e) {
@@ -442,9 +451,13 @@ handleSignal(data);
         sendSignal(currentPeerIdx, { type: 'ice', candidate: e.candidate });
       }
     };
-    peerConn.onconnectionstatechange = function() {
-      if (peerConn && (peerConn.connectionState === 'disconnected' || peerConn.connectionState === 'failed')) {
-        endCall(false);
+    peerConn.oniceconnectionstatechange = function() {
+      if (!peerConn) return;
+      var st = peerConn.iceConnectionState;
+      if (st === 'connected' || st === 'completed') {
+        document.getElementById('callStatusText').innerText = 'На связи';
+      } else if (st === 'failed') {
+        document.getElementById('callStatusText').innerText = 'Ошибка сети (NAT/TURN)';
       }
     };
   }
@@ -452,6 +465,7 @@ handleSignal(data);
   var pendingOffer = null;
   async function handleSignal(data) {
     if (data.type === 'offer') {
+      iceQueue = []; // очищаем только при НОВОМ входящем звонке
       incomingFromIdx = data.fromIdx;
       pendingOffer = data.sdp;
       document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
@@ -460,7 +474,7 @@ handleSignal(data);
     } else if (data.type === 'answer' && peerConn) {
       await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
       while (iceQueue.length) {
-        await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
+        try { await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift())); } catch (e) {}
       }
     } else if (data.type === 'ice') {
       if (peerConn && peerConn.remoteDescription) {
@@ -482,7 +496,7 @@ handleSignal(data);
     await setupMediaAndPeer(false);
     await peerConn.setRemoteDescription(new RTCSessionDescription(pendingOffer));
     while (iceQueue.length) {
-      await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift()));
+      try { await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift())); } catch (e) {}
     }
     var answer = await peerConn.createAnswer();
     await peerConn.setLocalDescription(answer);
