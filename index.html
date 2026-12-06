@@ -391,13 +391,13 @@ chatHistories[activeContactIdx].push(msg);
 appendMessage(msg);
 client.publish(TOPIC_BASE + '/dm/' + activeContactIdx, JSON.stringify(msg));
 }
-function sendChat() {
-var input = document.getElementById('msgInput');
-var text = input.value.trim();
-if (!text) return;
-sendDirectMsg({ type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() });
-input.value = '';
-}
+  function sendChat() {
+    var input = document.getElementById('msgInput');
+    var text = input.value.trim();
+    if (!text) return;
+    sendDirectMsg({ type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() });
+    input.value = '';
+  }
 function sendExternalCallLink() {
 var url = ['https://meet', 'google', 'com/fym-xnjm-rph'].join('.');
 sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
