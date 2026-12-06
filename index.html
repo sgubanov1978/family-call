@@ -389,7 +389,7 @@ if (!client || activeContactIdx === null) return;
 if (!chatHistories[activeContactIdx]) chatHistories[activeContactIdx] = [];
 chatHistories[activeContactIdx].push(msg);
 appendMessage(msg);
-client.publish(TOPIC_BASE + '/dm/' + activeContactIdx, JSON.stringify(msg));
+client.publish(TOPIC_BASE + '/dm/' + activeContactIdx, JSON.stringify(msg), { qos: 1 });
 }
   function sendChat() {
     var input = document.getElementById('msgInput');
