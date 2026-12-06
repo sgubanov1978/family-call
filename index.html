@@ -399,8 +399,13 @@ client.publish(TOPIC_BASE + '/dm/' + activeContactIdx, JSON.stringify(msg), { qo
     sendDirectMsg({ type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() });
     input.value = '';
   }
-  function sendExternalCallLink() {
-    var url = ['https://vdo', 'ninja/?room=fam_sgubanov_98234&wc&autostart'].join('.');
+    function sendExternalCallLink(provider) {
+    var url = '';
+    if (provider === 'miro') {
+      url = ['https://p2p', 'mirotalk', 'com/join/fam_sgubanov_98234'].join('.');
+    } else {
+      url = ['https://vdo', 'ninja/?room=fam_sgubanov_98234&wc&autostart'].join('.');
+    }
     sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
     window.open(url, '_blank');
   }
