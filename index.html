@@ -116,9 +116,10 @@
       <span id="chatPeerTitle">Контакт</span>
       <div style="width:60px;"></div>
     </header>
-    <div class="call-toolbar">
-      <button class="btn-video-direct" onclick="startCall(activeContactIdx)">📹 Видеозвонок</button>
-           <button class="btn-video-meet" onclick="sendExternalCallLink()">🎥 Резервный звонок</button>
+       <div class="call-toolbar">
+      <button class="btn-video-direct" onclick="startCall(activeContactIdx)">📹 Видео</button>
+      <button class="btn-video-meet" onclick="sendExternalCallLink('ninja')">🎥 Резерв 1</button>
+      <button class="btn-video-meet" style="background:#7c3aed;" onclick="sendExternalCallLink('miro')">🌐 Резерв 2</button>
     </div>
     <div id="chatBox"></div>
     <div class="chat-input-bar">
