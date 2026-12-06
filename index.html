@@ -398,11 +398,11 @@ client.publish(TOPIC_BASE + '/dm/' + activeContactIdx, JSON.stringify(msg), { qo
     sendDirectMsg({ type: 'text', fromIdx: myIndex, fromName: myName, text: text, ts: Date.now() });
     input.value = '';
   }
-function sendExternalCallLink() {
-var url = ['https://meet', 'google', 'com/fym-xnjm-rph'].join('.');
-sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
-window.open(url, '_blank');
-}
+  function sendExternalCallLink() {
+    var url = ['https://vdo', 'ninja/?room=fam_sgubanov_98234&wc&autostart'].join('.');
+    sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
+    window.open(url, '_blank');
+  }
 function showExtModal(callerName, url) {
 document.getElementById('extCallerText').innerText = callerName + ' зовёт в видеочат!';
 document.getElementById('extJoinLink').href = url;
