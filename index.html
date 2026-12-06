@@ -596,10 +596,14 @@ track.enabled = !track.enabled;
 document.getElementById('camBtn').style.opacity = track.enabled ? '1' : '0.4';
 }
 }
-window.onload = function() {
-var u = readStore('fam_user');
-var p = readStore('fam_pin');
-if (u !== null && p === FAMILY_PIN) {
-initApp(parseInt(u, 10));
-}
-};
+  window.onload = function() {
+    var u = readStore('fam_user');
+    var p = readStore('fam_pin');
+    if (u !== null && p === FAMILY_PIN) {
+      initApp(parseInt(u, 10));
+    }
+  };
+</script>
+</body>
+</html>
+
