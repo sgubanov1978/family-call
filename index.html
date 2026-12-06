@@ -8,7 +8,7 @@
      <script>
     (function() {
       var urls = [
-        'https://' + ['unpkg', 'com', 'mqtt@5.3.5', 'dist', 'mqtt.min.js'].join('/'),
+       'https://' + ['unpkg', 'com'].join('.') + '/mqtt@5.3.5/dist/mqtt.min.js',
         'https://' + ['cdn', 'jsdelivr', 'net'].join('.') + '/npm/mqtt@5.3.5/dist/mqtt.min.js',
         'https://' + ['cdnjs', 'cloudflare', 'com'].join('.') + '/ajax/libs/mqtt/5.3.5/mqtt.min.js'
       ];
@@ -612,11 +612,16 @@ track.enabled = !track.enabled;
 document.getElementById('camBtn').style.opacity = track.enabled ? '1' : '0.4';
 }
 }
-  window.onload = function() {
+   window.onload = function() {
     var u = readStore('fam_user');
     var p = readStore('fam_pin');
     if (u !== null && p === FAMILY_PIN) {
-      initApp(parseInt(u, 10));
+      var waitMqtt = setInterval(function() {
+        if (window.mqtt) {
+          clearInterval(waitMqtt);
+          initApp(parseInt(u, 10));
+        }
+      }, 100);
     }
   };
 </script>
