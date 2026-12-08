@@ -216,29 +216,62 @@ try { client.reconnect(); } catch (e) {}
 }
 }
 });
-function playRingtone() {
-stopRingtone();
-try {
-var ctx = new (window.AudioContext || window.webkitAudioContext)();
-var beep = function() {
-var osc = ctx.createOscillator();
-var gain = ctx.createGain();
-osc.type = 'sine';
-osc.frequency.setValueAtTime(440, ctx.currentTime);
-osc.frequency.setValueAtTime(554, ctx.currentTime + 0.25);
-gain.gain.setValueAtTime(0.3, ctx.currentTime);
-osc.connect(gain);
-gain.connect(ctx.destination);
-osc.start();
-osc.stop(ctx.currentTime + 0.6);
-};
-beep();
-ringInterval = setInterval(beep, 1500);
-} catch (e) {}
-}
-function stopRingtone() {
-if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
-}
+  var ringCtx = null;
+  function playDialTone() {
+    stopRingtone();
+    try {
+      ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var doBeep = function() {
+        if (!ringCtx) return;
+        var osc = ringCtx.createOscillator();
+        var gain = ringCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(425, ringCtx.currentTime); // стандартный тон гудка 425 Гц
+        gain.gain.setValueAtTime(0.18, ringCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ringCtx.currentTime + 1.0);
+        osc.connect(gain);
+        gain.connect(ringCtx.destination);
+        osc.start();
+        osc.stop(ringCtx.currentTime + 1.0);
+      };
+      doBeep();
+      ringInterval = setInterval(doBeep, 3000); // гудок 1 сек, пауза 2 сек
+    } catch (e) {}
+  }
+
+  function playRingtone() {
+    stopRingtone();
+    try {
+      ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+      // Приятная мелодия из 4 нот (Ми - Соль# - Си - Ми октавой выше)
+      var notes = [659.25, 830.61, 987.77, 1318.51];
+      var playMelody = function() {
+        if (!ringCtx) return;
+        if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+        notes.forEach(function(freq, idx) {
+          var osc = ringCtx.createOscillator();
+          var gain = ringCtx.createGain();
+          osc.type = 'triangle';
+          var startTime = ringCtx.currentTime + idx * 0.16;
+          osc.frequency.setValueAtTime(freq, startTime);
+          gain.gain.setValueAtTime(0.45, startTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ringCtx.destination);
+          osc.start(startTime);
+          osc.stop(startTime + 0.36);
+        });
+      };
+      playMelody();
+      ringInterval = setInterval(playMelody, 1800);
+    } catch (e) {}
+  }
+
+  function stopRingtone() {
+    if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
+    if (ringCtx) { try { ringCtx.close(); } catch (e) {} ringCtx = null; }
+    if (navigator.vibrate) { try { navigator.vibrate(0); } catch (e) {} }
+  }
 function login() {
 var idx = document.getElementById('userSelect').value;
 var pin = document.getElementById('pinInput').value.trim();
