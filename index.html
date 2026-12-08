@@ -565,20 +565,24 @@ document.getElementById('callStatusText').innerText = 'Ошибка сети (NA
 }
 };
 }
-var pendingOffer = null;
-async function handleSignal(data) {
-if (data.type === 'offer') {
-iceQueue = [];
-incomingFromIdx = data.fromIdx;
-pendingOffer = data.sdp;
-document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
-document.getElementById('incomingModal').classList.remove('hidden');
-playRingtone();
-} else if (data.type === 'answer' && peerConn) {
-await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
-while (iceQueue.length) {
-try { await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift())); } catch (e) {}
-}
+  var pendingOffer = null;
+  var lastCallId = null;
+  async function handleSignal(data) {
+    if (data.type === 'offer') {
+      if (data.callId && data.callId === lastCallId) return; // игнорируем повтор того же звонка
+      lastCallId = data.callId;
+      iceQueue = [];
+      incomingFromIdx = data.fromIdx;
+      pendingOffer = data.sdp;
+      document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
+      document.getElementById('incomingModal').classList.remove('hidden');
+      playRingtone();
+    } else if (data.type === 'answer' && peerConn) {
+      if (callRetryTimer) { clearInterval(callRetryTimer); callRetryTimer = null; }
+      await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      while (iceQueue.length) {
+        try { await peerConn.addIceCandidate(new RTCIceCandidate(iceQueue.shift())); } catch (e) {}
+      }
 } else if (data.type === 'ice') {
 if (peerConn && peerConn.remoteDescription) {
 try { await peerConn.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (e) {}
