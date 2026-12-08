@@ -281,7 +281,8 @@ client.on('connect', function() {
 document.getElementById('headerTitle').innerText = myName + ' 🟢 (v3)';
 client.subscribe(TOPIC_BASE + '/presence/+');
 client.subscribe(TOPIC_BASE + '/dm/' + myIndex);
-client.subscribe(TOPIC_BASE + '/signal/' + myIndex);
+      client.subscribe(TOPIC_BASE + '/dm/' + myIndex, { qos: 1 });
+      client.subscribe(TOPIC_BASE + '/signal/' + myIndex, { qos: 1 });
 sendHeartbeat();
 });
 client.on('offline', function() {
