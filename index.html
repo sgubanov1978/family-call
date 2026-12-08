@@ -537,6 +537,7 @@ client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload), { qos: 
     currentPeerIdx = targetIdx;
     document.getElementById('videoScreen').classList.remove('hidden');
     document.getElementById('callStatusText').innerText = 'Вызов: ' + MEMBERS[targetIdx] + '...';
+        playDialTone();
     await setupMediaAndPeer(true);
     var offer = await peerConn.createOffer();
     await peerConn.setLocalDescription(offer);
