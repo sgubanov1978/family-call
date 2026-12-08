@@ -280,7 +280,6 @@ clean: true
 client.on('connect', function() {
 document.getElementById('headerTitle').innerText = myName + ' 🟢 (v3)';
 client.subscribe(TOPIC_BASE + '/presence/+');
-client.subscribe(TOPIC_BASE + '/dm/' + myIndex);
       client.subscribe(TOPIC_BASE + '/dm/' + myIndex, { qos: 1 });
       client.subscribe(TOPIC_BASE + '/signal/' + myIndex, { qos: 1 });
 sendHeartbeat();
@@ -497,7 +496,7 @@ function sendSignal(toIdx, payload) {
 if (!client) return;
 payload.fromIdx = myIndex;
 payload.fromName = myName;
-client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload));
+client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload), { qos: 1 });
 }
   var callRetryTimer = null;
   async function startCall(targetIdx) {
