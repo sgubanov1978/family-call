@@ -499,16 +499,32 @@ payload.fromIdx = myIndex;
 payload.fromName = myName;
 client.publish(TOPIC_BASE + '/signal/' + toIdx, JSON.stringify(payload));
 }
-async function startCall(targetIdx) {
-iceQueue = [];
-currentPeerIdx = targetIdx;
-document.getElementById('videoScreen').classList.remove('hidden');
-document.getElementById('callStatusText').innerText = 'Вызов: ' + MEMBERS[targetIdx] + '...';
-await setupMediaAndPeer(true);
-var offer = await peerConn.createOffer();
-await peerConn.setLocalDescription(offer);
-sendSignal(targetIdx, { type: 'offer', sdp: offer });
-}
+  var callRetryTimer = null;
+  async function startCall(targetIdx) {
+    iceQueue = [];
+    currentPeerIdx = targetIdx;
+    document.getElementById('videoScreen').classList.remove('hidden');
+    document.getElementById('callStatusText').innerText = 'Вызов: ' + MEMBERS[targetIdx] + '...';
+    await setupMediaAndPeer(true);
+    var offer = await peerConn.createOffer();
+    await peerConn.setLocalDescription(offer);
+    var callId = Date.now();
+    sendSignal(targetIdx, { type: 'offer', sdp: offer, callId: callId });
+
+    // Повторяем вызов 2 раза через 2 и 4 секунды на случай, если у собеседника моргнула сеть
+    if (callRetryTimer) clearInterval(callRetryTimer);
+    var retries = 0;
+    callRetryTimer = setInterval(function() {
+      retries++;
+      if (!peerConn || peerConn.remoteDescription || retries > 2) {
+        clearInterval(callRetryTimer);
+        callRetryTimer = null;
+        return;
+      }
+      sendSignal(targetIdx, { type: 'offer', sdp: offer, callId: callId });
+    }, 2000);
+  }
+
 async function setupMediaAndPeer(isCaller) {
 try {
 localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
