@@ -611,6 +611,7 @@ document.getElementById('callStatusText').innerText = 'Ошибка сети (NA
       document.getElementById('incomingModal').classList.remove('hidden');
       playRingtone();
     } else if (data.type === 'answer' && peerConn) {
+            stopRingtone();
       if (callRetryTimer) { clearInterval(callRetryTimer); callRetryTimer = null; }
       await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
       while (iceQueue.length) {
