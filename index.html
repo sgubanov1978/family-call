@@ -45,9 +45,12 @@
     .unread-badge { background: #dc2626; color: #fff; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
     .arrow-icon { font-size: 20px; color: #94a3b8; }
 
-    /* Сетка из 5 кнопок звонков внутри карточки контакта */
-    .call-toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: #fff; border-bottom: 1px solid #e2e8f0; }
-    .call-toolbar button { margin: 0; padding: 10px 6px; font-size: 13px; border-radius: 10px; flex: 1 1 30%; }
+        /* Две колонки: слева голосовые звонки (овальные), справа видео (прямоугольные) */
+    .call-toolbar { display: flex; gap: 14px; padding: 12px; background: #fff; border-bottom: 1px solid #e2e8f0; align-items: stretch; }
+    .call-col { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+    .call-toolbar button { margin: 0; padding: 15px 10px; font-size: 16px; font-weight: 700; width: 100%; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+    .call-col-audio button { border-radius: 28px; }
+    .call-col-video button { border-radius: 14px; }
     .btn-audio-main { background: #059669; }
     .btn-audio-ws { background: #d97706; }
     .btn-video-direct { background: #16a34a; }
@@ -116,17 +119,21 @@
       <span id="chatPeerTitle">Контакт</span>
       <div style="width:60px;"></div>
     </header>
-    <div class="call-toolbar">
-      <button class="btn-audio-main" onclick="startCall(activeContactIdx, 'audio')">📞 Звонок</button>
-      <button class="btn-audio-ws" onclick="startCall(activeContactIdx, 'ws_audio')">📡 Аудиорезерв</button>
-      <button class="btn-video-direct" onclick="startCall(activeContactIdx, 'video')">📹 Видео</button>
-      <button class="btn-video-meet" onclick="sendExternalCallLink('ninja')">🎥 Видеорезерв 1</button>
-      <button class="btn-video-miro" onclick="sendExternalCallLink('miro')">🌐 Видеорезерв 2</button>
+        <div class="call-toolbar">
+      <div class="call-col call-col-audio">
+        <button class="btn-audio-main" onclick="startCall(activeContactIdx, 'audio')">📞 Звонок</button>
+        <button class="btn-audio-ws" onclick="startCall(activeContactIdx, 'ws_audio')">📡 Звонок Резерв</button>
+      </div>
+      <div class="call-col call-col-video">
+        <button class="btn-video-direct" onclick="startCall(activeContactIdx, 'video')">📹 Видео</button>
+        <button class="btn-video-meet" onclick="sendExternalCallLink('ninja')">🎥 Видеорезерв 1</button>
+        <button class="btn-video-miro" onclick="sendExternalCallLink('miro')">🌐 Видеорезерв 2</button>
+      </div>
     </div>
     <div id="chatBox"></div>
     <div class="chat-input-bar">
-      <button id="recBtn" onclick="toggleVoiceRecord()" title="Рация">🎤</button>
-      <input type="text" id="msgInput" placeholder="Написать сообщение..." onkeydown="if(event.key==='Enter') sendChat()" />
+      <button id="recBtn" onclick="toggleVoiceRecord()" style="font-size:15px;padding:12px 14px;">🎤 Рация</button>
+      <input type="text" id="msgInput" placeholder="Сообщение..." onkeydown="if(event.key==='Enter') sendChat()" />
       <button onclick="sendChat()">➤</button>
     </div>
   </div>
@@ -512,7 +519,7 @@
         mediaRecorder.start();
         isRecording = true;
         btn.classList.add('recording');
-        btn.innerText = '⏹';
+        btn.innerText = '⏹ Стоп';
       } catch (e) {
         alert('Разрешите доступ к микрофону в браузере');
       }
@@ -520,7 +527,7 @@
       if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
       isRecording = false;
       btn.classList.remove('recording');
-      btn.innerText = '🎤';
+      btn.innerText = '🎤 Рация';
     }
   }
 
