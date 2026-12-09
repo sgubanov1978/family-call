@@ -456,12 +456,16 @@
     input.value = '';
   }
 
-  function sendExternalCallLink(provider) {
+    function sendExternalCallLink(provider) {
+    if (activeContactIdx === null) return;
+    // Сортируем индексы (например, 0 и 1 -> "0_1"), чтобы у обоих собеседников открылась одна и та же личная комната
+    var pair = [myIndex, activeContactIdx].sort(function(a, b) { return a - b; }).join('_');
+    var roomName = 'fam_sgubanov_98234_' + pair;
     var url = '';
     if (provider === 'miro') {
-      url = ['https://p2p', 'mirotalk', 'com/join/fam_sgubanov_98234'].join('.');
+      url = ['https://p2p', 'mirotalk', 'com/join/' + roomName].join('.');
     } else {
-      url = ['https://vdo', 'ninja/?room=fam_sgubanov_98234&wc&autostart'].join('.');
+      url = ['https://vdo', 'ninja/?room=' + roomName + '&wc&autostart'].join('.');
     }
     sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
     window.open(url, '_blank');
