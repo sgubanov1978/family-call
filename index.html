@@ -193,7 +193,7 @@
   </div>
 
 <script>
-  var APP_VERSION = 'v5';
+  var APP_VERSION = 'v5.1';
   var FAMILY_PIN = '12345';
   var TOPIC_BASE = 'fam_donetsk_sgubanov_98234_x7';
   var MEMBERS = ['Сережа', 'Мама', 'Алеша', 'Наташа', 'Оля'];
@@ -401,11 +401,44 @@
     document.getElementById('headerTitle').innerText = myName + (n ? ' 🟢 ' : ' 🟡 ') + n + '/' + clients.length + ' (' + APP_VERSION + ')';
   }
 
-  function connectOne(url, i) {
+  var watchdogTimer = null;
+
+  function rebuildClient(i, why) {
+    var old = clients[i];
+    if (!old) return;
+    diag(old.name + ': пересоздаю соединение (' + why + ')');
+    try { old.c.removeAllListeners(); } catch (e) {}
+    try { old.c.on('error', function() {}); } catch (e) {}
+    try { old.c.end(true); } catch (e) {}
+    old.rebuilds = (old.rebuilds || 0) + 1;
+    connectOne(old.url, i, old);
+    updateTitle();
+  }
+
+  // Сторожевой таймер: свой же сигнал присутствия возвращается от сервера каждые ~10 сек.
+  // Если ничего не приходит, соединение «мёртвое», и мы создаём его заново.
+  function watchdog() {
+    var now = Date.now();
+    clients.forEach(function(x, i) {
+      if (!x) return;
+      if (x.connected && now - x.lastIn > 30000) rebuildClient(i, 'нет данных 30 сек');
+      else if (!x.connected && now - x.downSince > 25000) rebuildClient(i, 'нет связи 25 сек');
+    });
+  }
+
+  function connectOne(url, i, prev) {
     var host = url.split('/')[2];
-    var st = { url: url, host: host, name: 'сервер ' + (i + 1), c: null, connected: false, reconnects: 0, lastErr: '' };
+    var st = {
+      url: url, host: host, name: 'сервер ' + (i + 1), c: null, connected: false,
+      reconnects: prev ? prev.reconnects : 0,
+      rebuilds: prev ? prev.rebuilds : 0,
+      lastErr: prev ? prev.lastErr : '',
+      lastIn: Date.now(),
+      downSince: Date.now(),
+      clientId: prev ? prev.clientId : ('fam_' + myIndex + '_' + Math.random().toString(16).substr(2, 6) + '_' + i)
+    };
     clients[i] = st;
-    var clientId = 'fam_' + myIndex + '_' + Math.random().toString(16).substr(2, 6) + '_' + i;
+    var clientId = st.clientId;
     st.c = mqtt.connect(url, {
       clientId: clientId,
       keepalive: 15,
@@ -416,6 +449,7 @@
     });
     st.c.on('connect', function() {
       st.connected = true;
+      st.lastIn = Date.now();
       st.lastErr = '';
       st.c.subscribe(TOPIC_BASE + '/presence/+');
       st.c.subscribe(TOPIC_BASE + '/dm/' + myIndex, { qos: 1 });
@@ -430,6 +464,7 @@
     st.c.on('close', function() {
       if (st.connected) {
         st.connected = false;
+        st.downSince = Date.now();
         st.reconnects++;
         diag(st.name + ': соединение оборвалось');
         updateTitle();
@@ -440,6 +475,7 @@
       diag(st.name + ' ошибка: ' + st.lastErr);
     });
     st.c.on('message', function(topic, payload, packet) {
+      st.lastIn = Date.now();
       onBusMessage(topic, payload, packet);
     });
   }
@@ -457,6 +493,8 @@
     uiRefreshTimer = setInterval(updateStatusUI, 5000);
     if (pendingTimer) clearInterval(pendingTimer);
     pendingTimer = setInterval(flushPending, 4000);
+    if (watchdogTimer) clearInterval(watchdogTimer);
+    watchdogTimer = setInterval(watchdog, 5000);
     updateTitle();
   }
 
@@ -1190,7 +1228,7 @@
     L.push('Серверы сообщений:');
     clients.forEach(function(x) {
       if (!x) return;
-      L.push(' ' + x.name + ' (' + x.host + '): ' + (x.connected ? 'ПОДКЛЮЧЁН' : 'нет связи') + ', обрывов: ' + x.reconnects + (x.lastErr ? ', ошибка: ' + x.lastErr : ''));
+      L.push(' ' + x.name + ' (' + x.host + '): ' + (x.connected ? 'ПОДКЛЮЧЁН' : 'нет связи') + ', обрывов: ' + x.reconnects + ', пересозданий: ' + (x.rebuilds || 0) + ', тишина: ' + Math.round((Date.now() - x.lastIn) / 1000) + 'с' + (x.lastErr ? ', ошибка: ' + x.lastErr : ''));
     });
     L.push('');
     L.push('Участники:');
