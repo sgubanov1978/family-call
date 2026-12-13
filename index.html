@@ -170,6 +170,7 @@
     <div id="diagOut"></div>
     <div style="display:flex;gap:10px;margin-top:10px;">
       <button onclick="runIceTest()">Проверить звонки</button>
+      <button id="modeBtn" style="background:#7c3aed;" onclick="toggleIceMode()">Режим</button>
       <button style="background:#475569;" onclick="closeDiag()">Закрыть</button>
     </div>
   </div>
@@ -193,7 +194,7 @@
   </div>
 
 <script>
-  var APP_VERSION = 'v5.1';
+  var APP_VERSION = 'v5.2';
   var FAMILY_PIN = '12345';
   var TOPIC_BASE = 'fam_donetsk_sgubanov_98234_x7';
   var MEMBERS = ['Сережа', 'Мама', 'Алеша', 'Наташа', 'Оля'];
@@ -201,29 +202,28 @@
   // Два независимых сервера сообщений: если один плохо работает из-за блокировки, второй подстрахует.
   var BROKER_URLS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 
-  // 'all'   = сначала пробуем лучший путь, TURN как запасной (рекомендуется)
-  // 'relay' = только через TURN (как было в v4)
-  var ICE_POLICY = 'all';
+  // 'relay' = только через TURN по TLS на порту 443 (выглядит как обычный HTTPS, по умолчанию)
+  // 'all'   = сначала пробуем прямые пути, TURN как запасной
+  // Переключается кнопкой в окне диагностики (🔧) отдельно на каждом устройстве.
+  function getIcePolicy() {
+    var s = readStore('fam_ice');
+    return (s === 'all' || s === 'relay') ? s : 'relay';
+  }
 
   var PRESENCE_FRESH = 35000;    // зелёный кружок: был сигнал за последние 35 сек
   var PRESENCE_RECENT = 300000;  // жёлтый кружок: был сигнал за последние 5 минут
 
   var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
-  var rtcConfig = {
-    iceTransportPolicy: ICE_POLICY,
-    iceServers: [
-      { urls: ['stun:stun.cloudflare.com:3478'] },
-      {
-        urls: [
-          'turn:' + mHost + ':80',
-          'turn:' + mHost + ':80?transport=tcp',
-          'turns:' + mHost + ':443?transport=tcp'
-        ],
-        username: '0e50fa8e84af9458dfbb7675',
-        credential: 'a5p1U84a7ks83Kes'
-      }
-    ]
-  };
+  function buildRtcConfig(forcePolicy) {
+    var policy = forcePolicy || getIcePolicy();
+    var turnUrls = (policy === 'relay')
+      ? ['turns:' + mHost + ':443?transport=tcp']
+      : ['turn:' + mHost + ':80', 'turn:' + mHost + ':80?transport=tcp', 'turns:' + mHost + ':443?transport=tcp'];
+    var servers = [];
+    if (policy !== 'relay') servers.push({ urls: ['stun:stun.cloudflare.com:3478'] });
+    servers.push({ urls: turnUrls, username: '0e50fa8e84af9458dfbb7675', credential: 'a5p1U84a7ks83Kes' });
+    return { iceTransportPolicy: policy, iceServers: servers };
+  }
 
   var clients = [], myIndex = null, myName = '';
   var activeContactIdx = null;
@@ -421,8 +421,8 @@
     var now = Date.now();
     clients.forEach(function(x, i) {
       if (!x) return;
-      if (x.connected && now - x.lastIn > 30000) rebuildClient(i, 'нет данных 30 сек');
-      else if (!x.connected && now - x.downSince > 25000) rebuildClient(i, 'нет связи 25 сек');
+      if (x.connected && now - x.lastIn > 22000) rebuildClient(i, 'нет данных 22 сек');
+      else if (!x.connected && now - x.downSince > 15000) rebuildClient(i, 'нет связи 15 сек');
     });
   }
 
@@ -888,7 +888,7 @@
     var retries = 0;
     callRetryTimer = setInterval(function() {
       retries++;
-      if (!peerConn || peerConn.remoteDescription || retries > 15) {
+      if (!peerConn || peerConn.remoteDescription || retries > 25) {
         clearInterval(callRetryTimer);
         callRetryTimer = null;
         return;
@@ -926,7 +926,9 @@
       document.getElementById('callStatusText').innerText = 'Нет доступа к микрофону/камере';
       diag('getUserMedia: ' + (e && e.message));
     }
-    peerConn = new RTCPeerConnection(rtcConfig);
+    var iceCfg = buildRtcConfig();
+    diag('ICE режим: ' + iceCfg.iceTransportPolicy);
+    peerConn = new RTCPeerConnection(iceCfg);
     if (localStream) {
       localStream.getTracks().forEach(function(t) { peerConn.addTrack(t, localStream); });
     } else {
@@ -1223,7 +1225,10 @@
     var L = [];
     L.push('Версия: ' + APP_VERSION + '   Я: ' + myName);
     L.push('Сеть браузера: ' + (navigator.onLine ? 'онлайн' : 'ОФФЛАЙН'));
-    L.push('Политика ICE: ' + ICE_POLICY);
+    var pol = getIcePolicy();
+    L.push('Режим звонков: ' + (pol === 'relay' ? 'только через TURN (443, TLS)' : 'все пути'));
+    var mb = document.getElementById('modeBtn');
+    if (mb) mb.innerText = 'Режим: ' + (pol === 'relay' ? 'только TURN' : 'все пути');
     L.push('');
     L.push('Серверы сообщений:');
     clients.forEach(function(x) {
@@ -1246,12 +1251,18 @@
     document.getElementById('diagOut').textContent = L.join('\n');
   }
 
+  function toggleIceMode() {
+    saveStore('fam_ice', getIcePolicy() === 'relay' ? 'all' : 'relay');
+    diag('режим звонков изменён: ' + getIcePolicy());
+    renderDiag();
+  }
+
   function runIceTest() {
     iceTestText = 'Тест запущен, подождите 8 секунд...';
     renderDiag();
     var pc;
     try {
-      pc = new RTCPeerConnection({ iceServers: rtcConfig.iceServers, iceTransportPolicy: 'all' });
+      pc = new RTCPeerConnection(buildRtcConfig('all'));
     } catch (e) {
       iceTestText = 'Ошибка теста: ' + e.message;
       renderDiag();
