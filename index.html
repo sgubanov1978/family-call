@@ -194,7 +194,7 @@
   </div>
 
 <script>
-  var APP_VERSION = 'v5.2';
+  var APP_VERSION = 'v5.3';
   var FAMILY_PIN = '12345';
   var TOPIC_BASE = 'fam_donetsk_sgubanov_98234_x7';
   var MEMBERS = ['Сережа', 'Мама', 'Алеша', 'Наташа', 'Оля'];
@@ -1260,40 +1260,60 @@
   function runIceTest() {
     iceTestText = 'Тест запущен, подождите 8 секунд...';
     renderDiag();
-    var pc;
-    try {
-      pc = new RTCPeerConnection(buildRtcConfig('all'));
-    } catch (e) {
-      iceTestText = 'Ошибка теста: ' + e.message;
-      renderDiag();
-      return;
-    }
-    var found = {}, errs = [];
-    pc.onicecandidate = function(e) {
-      if (!e.candidate) return;
-      var m = /typ (\w+)/.exec(e.candidate.candidate || '');
-      if (!m) return;
-      var key = m[1] + (e.candidate.relayProtocol ? '/' + e.candidate.relayProtocol : '');
-      found[key] = (found[key] || 0) + 1;
-    };
-    pc.onicecandidateerror = function(e) {
-      errs.push((e.url || '?') + ' код ' + e.errorCode + (e.errorText ? ' ' + e.errorText : ''));
-    };
-    pc.createDataChannel('t');
-    pc.createOffer().then(function(o) { return pc.setLocalDescription(o); }).catch(function(e) { errs.push('offer: ' + e.message); });
-    setTimeout(function() {
-      try { pc.close(); } catch (e) {}
-      var keys = Object.keys(found);
-      var hasRelay = keys.some(function(k) { return k.indexOf('relay') === 0; });
-      var hasSrflx = keys.some(function(k) { return k.indexOf('srflx') === 0; });
-      var t = 'Результат теста: ' + (keys.length ? keys.map(function(k) { return k + ' x' + found[k]; }).join(', ') : 'адресов не найдено');
-      t += '\n' + (hasRelay ? '[OK] TURN-сервер доступен' : '[НЕТ] TURN-сервер НЕ отвечает с этой сети: звонок через него невозможен');
-      t += '\n' + (hasSrflx ? '[OK] STUN/UDP проходит' : '[НЕТ] STUN/UDP не проходит (прямое соединение невозможно)');
-      if (errs.length) t += '\nОшибки:\n ' + errs.slice(0, 6).join('\n ');
+    var cred = { username: '0e50fa8e84af9458dfbb7675', credential: 'a5p1U84a7ks83Kes' };
+    var dummy = { username: 'x', credential: 'x' };
+    var tests = [
+      { name: 'Metered TLS 443 (основной)', urls: ['turns:' + mHost + ':443?transport=tcp'], auth: cred, want: 'relay' },
+      { name: 'Metered TCP 443', urls: ['turn:' + mHost + ':443?transport=tcp'], auth: cred, want: 'relay' },
+      { name: 'Metered TCP 80', urls: ['turn:' + mHost + ':80?transport=tcp'], auth: cred, want: 'relay' },
+      { name: 'Metered UDP 80', urls: ['turn:' + mHost + ':80'], auth: cred, want: 'relay' },
+      { name: 'Cloudflare TURN TLS 443', urls: ['turns:turn.cloudflare.com:443?transport=tcp'], auth: dummy, want: 'reach' },
+      { name: 'Cloudflare TURN UDP 3478', urls: ['turn:turn.cloudflare.com:3478'], auth: dummy, want: 'reach' },
+      { name: 'STUN Cloudflare UDP', urls: ['stun:stun.cloudflare.com:3478'], auth: null, want: 'srflx' },
+      { name: 'STUN Google UDP', urls: ['stun:stun.l.google.com:19302'], auth: null, want: 'srflx' }
+    ];
+    var results = [], done = 0;
+    var finishAll = function() {
+      var t = 'Результат проверки (с этой сети):\n' + results.join('\n');
+      t += '\n\n[OK] = работает, [~] = сервер отвечает, но отказал, [НЕТ] = нет ответа (заблокирован).';
       iceTestText = t;
-      diag('Тест ICE: relay=' + hasRelay + ' srflx=' + hasSrflx);
+      diag('Проверка серверов завершена');
       renderDiag();
-    }, 8000);
+    };
+    tests.forEach(function(t, k) {
+      var srv = { urls: t.urls };
+      if (t.auth) { srv.username = t.auth.username; srv.credential = t.auth.credential; }
+      var found = {}, codes = [];
+      var pc;
+      try {
+        pc = new RTCPeerConnection({ iceServers: [srv], iceTransportPolicy: (t.want === 'srflx') ? 'all' : 'relay' });
+      } catch (e) {
+        results[k] = '[?] ' + t.name + ': ошибка теста ' + e.message;
+        done++;
+        if (done === tests.length) finishAll();
+        return;
+      }
+      pc.onicecandidate = function(e) {
+        if (!e.candidate) return;
+        var m = /typ (\w+)/.exec(e.candidate.candidate || '');
+        if (m) found[m[1]] = (found[m[1]] || 0) + 1;
+      };
+      pc.onicecandidateerror = function(e) { codes.push(e.errorCode); };
+      pc.createDataChannel('t');
+      pc.createOffer().then(function(o) { return pc.setLocalDescription(o); }).catch(function() {});
+      setTimeout(function() {
+        try { pc.close(); } catch (e) {}
+        var reach = codes.some(function(c) { return c === 401 || c === 403 || c === 438; });
+        var ok = (t.want === 'relay') ? !!found.relay : ((t.want === 'srflx') ? !!found.srflx : (reach || !!found.relay));
+        var line;
+        if (ok) line = '[OK] ' + t.name + (t.want === 'reach' ? ': сервер достижим' : '');
+        else if (reach) line = '[~] ' + t.name + ': сервер отвечает, но отказал (код ' + codes.join(',') + ')';
+        else line = '[НЕТ] ' + t.name + ': нет ответа' + (codes.length ? ' (код ' + codes.slice(0, 2).join(',') + ')' : '');
+        results[k] = line;
+        done++;
+        if (done === tests.length) finishAll();
+      }, 7000);
+    });
   }
 
   window.onload = function() {
