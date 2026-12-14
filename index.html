@@ -55,6 +55,7 @@
     .btn-video-direct { background: #16a34a; }
     .btn-video-meet { background: #0284c7; }
     .btn-video-miro { background: #7c3aed; }
+    .btn-video-jitsi { background: #0f766e; }
 
     #chatBox { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
     .msg { max-width: 82%; padding: 10px 14px; border-radius: 16px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06); align-self: flex-start; }
@@ -135,6 +136,7 @@
         <button class="btn-video-direct" onclick="startCall(activeContactIdx, 'video')">📹 Видео</button>
         <button class="btn-video-meet" onclick="sendExternalCallLink('ninja')">🎥 Видеорезерв 1</button>
         <button class="btn-video-miro" onclick="sendExternalCallLink('miro')">🌐 Видеорезерв 2</button>
+        <button class="btn-video-jitsi" onclick="sendExternalCallLink('jitsi')">📺 Видеорезерв 3</button>
       </div>
     </div>
     <div id="chatBox"></div>
@@ -158,10 +160,10 @@
   <div id="extModal" class="hidden">
     <div class="ring-avatar" style="background:#16a34a;">🎥</div>
     <h2 id="extCallerText">Вас зовут на видеосвязь!</h2>
-    <p style="color:#cbd5e1;">Нажмите зелёную кнопку ниже, чтобы открыть разговор</p>
+    <p id="extHint" style="color:#cbd5e1;">Нажмите «Ответить», разговор откроется сам</p>
     <div class="ring-actions">
-      <a id="extJoinLink" href="#" target="_blank" class="btn-accept" onclick="closeExtModal()">ВОЙТИ В ЗВОНОК</a>
-      <button class="btn-reject" onclick="closeExtModal()">Закрыть</button>
+      <a id="extJoinLink" href="#" target="_blank" class="btn-accept" onclick="closeExtModal()">Ответить</a>
+      <button class="btn-reject" onclick="closeExtModal()">Отклонить</button>
     </div>
   </div>
 
@@ -194,7 +196,7 @@
   </div>
 
 <script>
-  var APP_VERSION = 'v5.5';
+  var APP_VERSION = 'v5.6';
   var FAMILY_PIN = '12345';
   var TOPIC_BASE = 'fam_donetsk_sgubanov_98234_x7';
   var MEMBERS = ['Сережа', 'Мама', 'Алеша', 'Наташа', 'Оля'];
@@ -598,6 +600,8 @@
       }
       if (data.type === 'ext_call' && senderIdx !== myIndex) {
         showExtModal(data.fromName, data.url);
+      } else if (data.type === 'ext_request' && senderIdx !== myIndex) {
+        showExtModal(data.fromName, '', senderIdx);
       }
       return;
     }
@@ -629,7 +633,7 @@
     var now = Date.now();
     Object.keys(pendingDM).forEach(function(id) {
       var p = pendingDM[id];
-      if (p.tries >= 45) return;
+      if (p.tries >= (p.max || 45)) return;
       if (now - p.last >= 3500) trySendPending(id);
     });
   }
@@ -721,14 +725,15 @@
     renderContacts();
   }
 
-  function sendDirectMsg(msg) {
-    if (activeContactIdx === null) return;
-    var to = activeContactIdx;
+  function sendDirectMsg(msg, toIdx) {
+    var to = (toIdx !== undefined && toIdx !== null) ? toIdx : activeContactIdx;
+    if (to === null || to === undefined) return;
     msg.id = newId();
     if (!chatHistories[to]) chatHistories[to] = [];
     chatHistories[to].push(msg);
-    appendMessage(msg);
-    pendingDM[msg.id] = { to: to, msg: msg, tries: 0, last: 0 };
+    if (activeContactIdx === to) appendMessage(msg);
+    var isCall = (msg.type === 'ext_call' || msg.type === 'ext_request');
+    pendingDM[msg.id] = { to: to, msg: msg, tries: 0, last: 0, max: isCall ? 10 : 45 };
     trySendPending(msg.id);
   }
 
@@ -740,24 +745,58 @@
     input.value = '';
   }
 
-  function sendExternalCallLink(provider) {
-    if (activeContactIdx === null) return;
-    // Сортируем индексы (например, 0 и 1 -> "0_1"), чтобы у обоих собеседников открылась одна и та же личная комната
-    var pair = [myIndex, activeContactIdx].sort(function(a, b) { return a - b; }).join('_');
-    var roomName = 'fam_sgubanov_98234_' + pair;
-    var url = '';
-    if (provider === 'miro') {
-      url = ['https://p2p', 'mirotalk', 'com/join/' + roomName].join('.');
-    } else {
-      url = ['https://vdo', 'ninja/?room=' + roomName + '&wc&autostart'].join('.');
+  // Кто не может создавать комнаты в Jitsi (там для создания комнаты нужен вход через аккаунт):
+  // таким людям кнопка Jitsi отправляет просьбу «позвони мне», а комнату создаёт собеседник.
+  var JITSI_GUEST_ONLY = [1]; // 1 = Мама
+
+  function withMyName(url) {
+    if (url.indexOf('meet.jit.si') >= 0) {
+      return url + '&userInfo.displayName=' + encodeURIComponent('"' + myName + '"');
     }
-    sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
-    window.open(url, '_blank');
+    return url;
   }
 
-  function showExtModal(callerName, url) {
-    document.getElementById('extCallerText').innerText = callerName + ' зовёт в видеочат!';
-    document.getElementById('extJoinLink').href = url;
+  function buildCallUrl(provider, peerIdx) {
+    var pair = [myIndex, peerIdx].sort(function(a, b) { return a - b; }).join('_');
+    var roomName = 'fam_sgubanov_98234_' + pair;
+    if (provider === 'miro') return ['https://p2p', 'mirotalk', 'com/join/' + roomName].join('.');
+    if (provider === 'jitsi') {
+      return 'https://meet.jit.si/' + roomName + '#config.prejoinConfig.enabled=false&config.prejoinPageEnabled=false&config.startWithAudioMuted=false&config.startWithVideoMuted=false';
+    }
+    return ['https://vdo', 'ninja/?room=' + roomName + '&wc&autostart'].join('.');
+  }
+
+  function sendExternalCallLink(provider) {
+    if (activeContactIdx === null) return;
+    if (provider === 'jitsi' && JITSI_GUEST_ONLY.indexOf(myIndex) >= 0) {
+      sendDirectMsg({ type: 'ext_request', fromIdx: myIndex, fromName: myName, text: '📺 ' + myName + ' просит позвонить по видеосвязи (Jitsi). Ждите, вам позвонят.', ts: Date.now() });
+      return;
+    }
+    var url = buildCallUrl(provider, activeContactIdx);
+    sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() });
+    window.open(withMyName(url), '_blank');
+  }
+
+  function acceptExtRequest(peerIdx) {
+    closeExtModal();
+    var url = buildCallUrl('jitsi', peerIdx);
+    sendDirectMsg({ type: 'ext_call', fromIdx: myIndex, fromName: myName, url: url, ts: Date.now() }, peerIdx);
+    window.open(withMyName(url), '_blank');
+  }
+
+  function showExtModal(callerName, url, requestFromIdx) {
+    var link = document.getElementById('extJoinLink');
+    if (requestFromIdx !== undefined) {
+      document.getElementById('extCallerText').innerText = callerName + ' просит позвонить';
+      document.getElementById('extHint').innerText = 'Нажмите «Ответить», чтобы позвонить в ответ';
+      link.href = '#';
+      link.onclick = function() { acceptExtRequest(requestFromIdx); return false; };
+    } else {
+      document.getElementById('extCallerText').innerText = callerName + ' зовёт в видеочат!';
+      document.getElementById('extHint').innerText = 'Нажмите «Ответить», разговор откроется сам';
+      link.href = withMyName(url);
+      link.onclick = function() { closeExtModal(); };
+    }
     document.getElementById('extModal').classList.remove('hidden');
     playRingtone();
   }
@@ -829,7 +868,7 @@
       label.innerText = '📞 Приглашение на видеозвонок:';
       var link = document.createElement('a');
       link.className = 'ext-link-card';
-      link.href = data.url;
+      link.href = withMyName(data.url);
       link.target = '_blank';
       link.innerText = '🎥 Нажать чтобы войти';
       div.appendChild(label);
