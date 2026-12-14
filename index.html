@@ -194,7 +194,7 @@
   </div>
 
 <script>
-  var APP_VERSION = 'v5.3';
+  var APP_VERSION = 'v5.5';
   var FAMILY_PIN = '12345';
   var TOPIC_BASE = 'fam_donetsk_sgubanov_98234_x7';
   var MEMBERS = ['Сережа', 'Мама', 'Алеша', 'Наташа', 'Оля'];
@@ -214,7 +214,52 @@
   var PRESENCE_RECENT = 300000;  // жёлтый кружок: был сигнал за последние 5 минут
 
   var mHost = ['standard', 'relay', 'metered', 'ca'].join('.');
-  function buildRtcConfig(forcePolicy) {
+  // Адрес Worker, который выдаёт временные ключи Cloudflare TURN (см. инструкцию). Пусто = не используется.
+  var TURN_WORKER_URL = 'https://family-turn.sergey-gubanov1978.workers.dev';
+  var cfIce = null;          // { servers: [...], exp: время окончания в мс, fromNet: получено напрямую }
+  var peerExtraIce = null, incomingIce = null, applyingAnswer = false, cfTimer = null;
+
+  function loadCfCache() {
+    try {
+      var s = JSON.parse(readStore('fam_cf') || 'null');
+      if (s && s.servers && s.exp > Date.now()) cfIce = s;
+    } catch (e) {}
+  }
+
+  function setCf(servers, exp, fromNet) {
+    var list = (servers || []).filter(function(s) { return s && s.username && s.credential && s.urls; });
+    if (!list.length) return;
+    cfIce = { servers: list, exp: exp, fromNet: !!fromNet };
+    saveStore('fam_cf', JSON.stringify(cfIce));
+    diag('ключи Cloudflare получены, до ' + new Date(exp).toLocaleTimeString());
+  }
+
+  function shareCf() {
+    if (cfIce && cfIce.fromNet && cfIce.exp > Date.now()) {
+      busPublish(TOPIC_BASE + '/ice', { servers: cfIce.servers, exp: cfIce.exp }, { retain: true, qos: 1 });
+    }
+  }
+
+  function fetchCf() {
+    if (!TURN_WORKER_URL) return;
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var to = setTimeout(function() { if (ctl) ctl.abort(); }, 9000);
+    fetch(TURN_WORKER_URL, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(j) {
+        clearTimeout(to);
+        setCf(j.iceServers, Date.now() + 20 * 3600 * 1000, true);
+        shareCf();
+      })
+      .catch(function(e) { clearTimeout(to); diag('Worker недоступен: ' + (e && e.message)); });
+  }
+
+  function cfTick() {
+    if (!cfIce || cfIce.exp - Date.now() < 4 * 3600 * 1000) fetchCf();
+    else if (cfIce.fromNet) shareCf();
+  }
+
+  function buildRtcConfig(forcePolicy, extra) {
     var policy = forcePolicy || getIcePolicy();
     var turnUrls = (policy === 'relay')
       ? ['turns:' + mHost + ':443?transport=tcp']
@@ -222,6 +267,13 @@
     var servers = [];
     if (policy !== 'relay') servers.push({ urls: ['stun:stun.cloudflare.com:3478'] });
     servers.push({ urls: turnUrls, username: '0e50fa8e84af9458dfbb7675', credential: 'a5p1U84a7ks83Kes' });
+    var cf = (cfIce && cfIce.exp > Date.now()) ? cfIce.servers : (extra && extra.length ? extra : null);
+    if (cf) {
+      cf.forEach(function(s) {
+        var urls = [].concat(s.urls).filter(function(u) { return policy === 'relay' ? /^turns:/.test(u) : /^turns?:/.test(u); });
+        if (urls.length) servers.push({ urls: urls, username: s.username, credential: s.credential });
+      });
+    }
     return { iceTransportPolicy: policy, iceServers: servers };
   }
 
@@ -456,10 +508,12 @@
       st.c.subscribe(TOPIC_BASE + '/ack/' + myIndex, { qos: 1 });
       st.c.subscribe(TOPIC_BASE + '/signal/' + myIndex, { qos: 1 });
       st.c.subscribe(TOPIC_BASE + '/wsaudio/' + myIndex);
+      st.c.subscribe(TOPIC_BASE + '/ice', { qos: 1 });
       diag(st.name + ': подключено');
       updateTitle();
       sendHeartbeat();
       flushPending();
+      shareCf();
     });
     st.c.on('close', function() {
       if (st.connected) {
@@ -495,6 +549,10 @@
     pendingTimer = setInterval(flushPending, 4000);
     if (watchdogTimer) clearInterval(watchdogTimer);
     watchdogTimer = setInterval(watchdog, 5000);
+    loadCfCache();
+    fetchCf();
+    if (cfTimer) clearInterval(cfTimer);
+    cfTimer = setInterval(cfTick, 300000);
     updateTitle();
   }
 
@@ -513,6 +571,11 @@
         onlineLastSeen[pidx] = Date.now();
       }
       updateStatusUI();
+      return;
+    }
+
+    if (topic === base + 'ice') {
+      if (data.servers && data.exp > Date.now() + 600000 && (!cfIce || data.exp > cfIce.exp)) setCf(data.servers, data.exp, false);
       return;
     }
 
@@ -873,6 +936,8 @@
     }
 
     var withVideo = (callMode === 'video');
+    peerExtraIce = null;
+    applyingAnswer = false;
     await setupMediaAndPeer(true, withVideo);
     if (currentCallId !== callId) { releaseMedia(); return; }
     var offer = await peerConn.createOffer();
@@ -882,7 +947,11 @@
     if (currentCallId !== callId || !peerConn) { releaseMedia(); return; }
     var ld = peerConn.localDescription;
     var offerSdp = { type: ld.type, sdp: ld.sdp };
-    var makeOffer = function() { return { type: 'offer', sdp: offerSdp, callId: callId, withVideo: withVideo }; };
+    var makeOffer = function() {
+      var o = { type: 'offer', sdp: offerSdp, callId: callId, withVideo: withVideo };
+      if (cfIce && cfIce.exp > Date.now()) o.ice = cfIce.servers;
+      return o;
+    };
     sendSignal(targetIdx, makeOffer());
     if (callRetryTimer) clearInterval(callRetryTimer);
     var retries = 0;
@@ -926,8 +995,8 @@
       document.getElementById('callStatusText').innerText = 'Нет доступа к микрофону/камере';
       diag('getUserMedia: ' + (e && e.message));
     }
-    var iceCfg = buildRtcConfig();
-    diag('ICE режим: ' + iceCfg.iceTransportPolicy);
+    var iceCfg = buildRtcConfig(null, peerExtraIce);
+    diag('ICE режим: ' + iceCfg.iceTransportPolicy + ', серверов: ' + iceCfg.iceServers.length);
     peerConn = new RTCPeerConnection(iceCfg);
     if (localStream) {
       localStream.getTracks().forEach(function(t) { peerConn.addTrack(t, localStream); });
@@ -1056,6 +1125,7 @@
       incomingFromIdx = data.fromIdx;
       incomingMode = (data.withVideo === false) ? 'audio' : 'video';
       pendingOffer = data.sdp;
+      incomingIce = data.ice || null;
       document.getElementById('callerNameText').innerText = data.fromName + ' звонит...';
       document.getElementById('incomingTypeText').innerText = (incomingMode === 'video') ? 'Видеозвонок' : 'Голосовой звонок';
       document.getElementById('incomingModal').classList.remove('hidden');
@@ -1085,12 +1155,14 @@
     } else if (data.type === 'answer' && peerConn) {
       stopRingtone();
       if (callRetryTimer) { clearInterval(callRetryTimer); callRetryTimer = null; }
-      if (peerConn.signalingState !== 'have-local-offer') return;
+      if (peerConn.signalingState !== 'have-local-offer' || applyingAnswer) return;
+      applyingAnswer = true;
       callAnswered = true;
       try {
         await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
       } catch (e) {
         diag('ошибка ответа: ' + (e && e.message));
+        applyingAnswer = false;
         return;
       }
       while (iceQueue.length) {
@@ -1127,6 +1199,7 @@
       return;
     }
     var withVideo = (callMode === 'video');
+    peerExtraIce = incomingIce;
     await setupMediaAndPeer(false, withVideo);
     if (currentCallId !== callId || !peerConn) { releaseMedia(); return; }
     await peerConn.setRemoteDescription(new RTCSessionDescription(pendingOffer));
@@ -1244,6 +1317,7 @@
     });
     L.push('');
     L.push('Сообщения, ожидающие подтверждения: ' + Object.keys(pendingDM).length);
+    L.push('Ключи Cloudflare TURN: ' + ((cfIce && cfIce.exp > Date.now()) ? ('есть, до ' + new Date(cfIce.exp).toLocaleTimeString() + (cfIce.fromNet ? ' (получены сами)' : ' (получены от семьи)')) : 'нет') + (TURN_WORKER_URL ? '' : '  [адрес Worker не задан]'));
     if (iceTestText) { L.push(''); L.push(iceTestText); }
     L.push('');
     L.push('Журнал:');
@@ -1262,25 +1336,38 @@
     renderDiag();
     var cred = { username: '0e50fa8e84af9458dfbb7675', credential: 'a5p1U84a7ks83Kes' };
     var dummy = { username: 'x', credential: 'x' };
+    var haveCf = cfIce && cfIce.exp > Date.now() && cfIce.servers[0];
     var tests = [
       { name: 'Metered TLS 443 (основной)', urls: ['turns:' + mHost + ':443?transport=tcp'], auth: cred, want: 'relay' },
-      { name: 'Metered TCP 443', urls: ['turn:' + mHost + ':443?transport=tcp'], auth: cred, want: 'relay' },
       { name: 'Metered TCP 80', urls: ['turn:' + mHost + ':80?transport=tcp'], auth: cred, want: 'relay' },
       { name: 'Metered UDP 80', urls: ['turn:' + mHost + ':80'], auth: cred, want: 'relay' },
-      { name: 'Cloudflare TURN TLS 443', urls: ['turns:turn.cloudflare.com:443?transport=tcp'], auth: dummy, want: 'reach' },
-      { name: 'Cloudflare TURN UDP 3478', urls: ['turn:turn.cloudflare.com:3478'], auth: dummy, want: 'reach' },
+      { name: 'Cloudflare TURN TLS 443', urls: ['turns:turn.cloudflare.com:443?transport=tcp'], auth: haveCf ? cfIce.servers[0] : dummy, want: haveCf ? 'relay' : 'reach' },
+      { name: 'Cloudflare TURN TLS 5349', urls: ['turns:turn.cloudflare.com:5349?transport=tcp'], auth: haveCf ? cfIce.servers[0] : dummy, want: haveCf ? 'relay' : 'reach' },
+      { name: 'Cloudflare TURN TCP 80', urls: ['turn:turn.cloudflare.com:80?transport=tcp'], auth: haveCf ? cfIce.servers[0] : dummy, want: haveCf ? 'relay' : 'reach' },
       { name: 'STUN Cloudflare UDP', urls: ['stun:stun.cloudflare.com:3478'], auth: null, want: 'srflx' },
       { name: 'STUN Google UDP', urls: ['stun:stun.l.google.com:19302'], auth: null, want: 'srflx' }
     ];
+    if (TURN_WORKER_URL) {
+      tests.push({ name: 'Worker (выдача ключей)', custom: true });
+    }
     var results = [], done = 0;
     var finishAll = function() {
       var t = 'Результат проверки (с этой сети):\n' + results.join('\n');
-      t += '\n\n[OK] = работает, [~] = сервер отвечает, но отказал, [НЕТ] = нет ответа (заблокирован).';
+      t += '\n\n[OK] = работает, [~] = сервер ответил, но отказал в ключе (сервер достижим), [НЕТ] = нет ответа (заблокирован).';
       iceTestText = t;
       diag('Проверка серверов завершена');
       renderDiag();
     };
+    var oneDone = function() { done++; if (done === tests.length) finishAll(); };
     tests.forEach(function(t, k) {
+      if (t.custom) {
+        var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var to = setTimeout(function() { if (ctl) ctl.abort(); }, 7000);
+        fetch(TURN_WORKER_URL, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+          .then(function(r) { clearTimeout(to); results[k] = r.ok ? '[OK] ' + t.name : '[НЕТ] ' + t.name + ': ответ ' + r.status; oneDone(); })
+          .catch(function() { clearTimeout(to); results[k] = '[НЕТ] ' + t.name + ': нет ответа'; oneDone(); });
+        return;
+      }
       var srv = { urls: t.urls };
       if (t.auth) { srv.username = t.auth.username; srv.credential = t.auth.credential; }
       var found = {}, codes = [];
@@ -1289,8 +1376,7 @@
         pc = new RTCPeerConnection({ iceServers: [srv], iceTransportPolicy: (t.want === 'srflx') ? 'all' : 'relay' });
       } catch (e) {
         results[k] = '[?] ' + t.name + ': ошибка теста ' + e.message;
-        done++;
-        if (done === tests.length) finishAll();
+        oneDone();
         return;
       }
       pc.onicecandidate = function(e) {
@@ -1303,15 +1389,15 @@
       pc.createOffer().then(function(o) { return pc.setLocalDescription(o); }).catch(function() {});
       setTimeout(function() {
         try { pc.close(); } catch (e) {}
-        var reach = codes.some(function(c) { return c === 401 || c === 403 || c === 438; });
+        // 400-499: сервер ответил (значит, до него дошли), хоть и отказал в ключе. 701 = нет связи.
+        var reach = codes.some(function(c) { return c >= 400 && c < 500; });
         var ok = (t.want === 'relay') ? !!found.relay : ((t.want === 'srflx') ? !!found.srflx : (reach || !!found.relay));
         var line;
         if (ok) line = '[OK] ' + t.name + (t.want === 'reach' ? ': сервер достижим' : '');
-        else if (reach) line = '[~] ' + t.name + ': сервер отвечает, но отказал (код ' + codes.join(',') + ')';
+        else if (reach) line = '[~] ' + t.name + ': сервер ответил, но отказал (код ' + codes.join(',') + ')';
         else line = '[НЕТ] ' + t.name + ': нет ответа' + (codes.length ? ' (код ' + codes.slice(0, 2).join(',') + ')' : '');
         results[k] = line;
-        done++;
-        if (done === tests.length) finishAll();
+        oneDone();
       }, 7000);
     });
   }
